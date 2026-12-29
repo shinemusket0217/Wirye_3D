@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>위례 촬영</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<main id="home">
+  <div id="map"></div>
+  <div id="topbar">
+    <button id="alarm" class="pill" aria-pressed="false">도착 알림 꺼짐</button>
+    <button id="menuBtn" class="pill">메뉴</button>
+  </div>
+  <button id="locate" class="round" aria-label="내 위치로">◎</button>
+  <section id="sheet">
+    <div id="sheetHead"><h1>촬영 포인트</h1><button id="addHere">+ 추가</button></div>
+    <p id="gps" class="sub">위치를 찾는 중입니다</p>
+    <div id="list"></div>
+  </section>
+</main>
+
+<main id="shoot" hidden>
+  <div id="camera">
+    <div id="shootTop">
+      <button id="back" aria-label="지도로 돌아가기">←</button>
+      <div><strong id="shootTitle"></strong><span id="shootSub"></span></div>
+    </div>
+    <div id="aim"><b id="aimText"></b><span id="aimSub"></span></div>
+    <div id="cross"></div>
+    <div id="hint"></div>
+  </div>
+  <div id="side">
+    <div id="panels">
+      <figure id="modelPanel"><canvas id="model"></canvas>
+        <figcaption id="modelNote"></figcaption>
+        <div class="seg"><button data-view="live">지금 방향</button><button data-view="target">목표 방향</button></div>
+        <button class="grow" data-grow="modelPanel" aria-label="뼈대 크게 보기">⤢</button></figure>
+      <figure id="miniPanel"><div id="mini"></div>
+        <button class="grow" data-grow="miniPanel" aria-label="지도 크게 보기">⤢</button></figure>
+    </div>
+    <div id="dirs"></div>
+    <div id="controls"><button id="undo">방금 사진 삭제</button><button id="shutter" aria-label="사진 찍기"></button><span id="count"></span></div>
+  </div>
+</main>
+<dialog id="dialog"></dialog>
+<div id="toast" role="status"></div>
+<script src="vendor/leaflet.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
