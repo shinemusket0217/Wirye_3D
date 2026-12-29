@@ -36,6 +36,8 @@ gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
 node --test webtest/geo.test.mjs
 ```
 
+카메라 저장, 사진 기록, 내보내기, 도착 알림은 에뮬레이터에서 `gradle :app:connectedDebugAndroidTest`로 확인합니다. 앱 데이터를 덮어쓰니 촬영에 쓰는 폰에서는 돌리지 마세요.
+
 배포용 서명 키는 `WIRYE_KEYSTORE`, `WIRYE_KEYSTORE_PASSWORD` 환경 변수로 넘깁니다. 키는 저장소에 올리지 않습니다. 키가 다르면 이미 설치된 앱 위에 업데이트할 수 없습니다.
 
 화면은 `app/src/main/assets/www/`의 HTML과 JavaScript이고, 카메라, 센서, 알림, 저장은 Kotlin입니다. `vendor/`에는 three.js 0.188.0과 Leaflet 1.9.4가 들어 있습니다.

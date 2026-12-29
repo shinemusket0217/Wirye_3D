@@ -11,11 +11,13 @@ import android.location.LocationManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.OrientationEventListener
 import android.view.Surface
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -130,6 +132,16 @@ class MainActivity : ComponentActivity(), LocationListener {
                 assets.shouldInterceptRequest(request.url)
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                 request.url.host != HOST
+            // 큰 뼈대로 메모리가 모자라면 화면 프로세스만 죽을 수 있습니다. 앱을 끄지 않고 다시 엽니다.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                pageReady = false
+                camera.stop()
+                val now = SystemClock.elapsedRealtime()
+                val repeated = now - lastRendererLoss < 20_000
+                lastRendererLoss = now
+                if (repeated) finish() else recreate()
+                return true
+            }
         }
         web.addJavascriptInterface(Bridge(), "Native")
         ArrivalService.onStopped = { sendAlarm() }
@@ -317,6 +329,7 @@ class MainActivity : ComponentActivity(), LocationListener {
 
     companion object {
         const val POINT_ID = "pointId"
+        private var lastRendererLoss = -60_000L
         const val HOST = "appassets.androidplatform.net"
     }
 }
