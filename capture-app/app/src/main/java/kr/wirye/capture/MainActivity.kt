@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity(), LocationListener {
             send("pose", JSONObject().put("h", h).put("p", p).put("r", r).put("low", low))
         }
         tilt = object : OrientationEventListener(this) {
+            @Suppress("DEPRECATION") // 안드로이드 10에는 Activity.getDisplay가 없습니다.
             override fun onOrientationChanged(degrees: Int) {
                 if (degrees == ORIENTATION_UNKNOWN) return
                 camera.rotation = when (degrees) {
@@ -108,7 +109,7 @@ class MainActivity : ComponentActivity(), LocationListener {
                     in 225..314 -> Surface.ROTATION_90
                     else -> Surface.ROTATION_0
                 }
-                pose.displayRotation = display?.rotation ?: Surface.ROTATION_0
+                pose.displayRotation = windowManager.defaultDisplay.rotation
             }
         }
 
