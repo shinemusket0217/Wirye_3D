@@ -1,0 +1,35 @@
+# 대용량 GIS 원본 및 변환 중간 결과물 (공개 GitHub 업로드 방지)
+data/raw/
+data/build/
+
+# 촬영 원본 사진 및 개인정보(얼굴·번호판·EXIF) 포함 가능 파일
+사진원본/
+
+# 대용량 GIS·지형·3D 임시 파일
+*.shp
+*.dbf
+*.shx
+*.prj
+*.cpg
+*.qix
+*.sbn
+*.sbx
+*.pbf
+*.tif
+*.tiff
+*.asc
+*.img
+*.zip
+*.7z
+*.blend1
+*.blend2
+
+# Python 가상환경 및 캐시
+.venv/
+__pycache__/
+*.pyc
+
+# OS / 에디터 임시 파일
+.DS_Store
+Thumbs.db
+desktop.ini
