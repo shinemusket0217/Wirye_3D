@@ -98,7 +98,8 @@ def main():
         used, t = np.unique(t, return_inverse=True)
         v, t = v[used], t.reshape(-1, 3)
         count += len(t)
-        names = [ob.name] + [c.name for c in ob.users_collection]
+        # '구역22_위례중앙광장·중앙타워'처럼 구역 이름에 든 건물명은 강조 기준에서 뺍니다
+        names = [ob.name] + [c.name for c in ob.users_collection if not c.name.startswith('구역')]
         target = bool(args.target) and any(args.target in x for x in names)
         if target or ob.name.startswith('bldg_'):
             add(ob.name, v, t, target)
