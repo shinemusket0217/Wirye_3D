@@ -34,6 +34,7 @@ import shapefile
 import trimesh
 from pyproj import Transformer
 from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
+from scipy.ndimage import gaussian_filter
 from shapely.geometry import Point, Polygon, shape
 from shapely.ops import unary_union
 from shapely.prepared import prep
@@ -148,7 +149,7 @@ def build_terrain(bounds):
 
             matched_tiles += 1
 
-            # 0) 1:1,000 건물 레이어 (N1A_B0010000) — 층수·명칭·용도 보완용
+            # 0) 1:1,000 건물 레이어 (N1A_B0010000) — 층수·명칭 보완 및 누락 건물 채우기용
             if "N1A_B0010000.shp" in names and "N1A_B0010000.dbf" in names:
                 sf_b = shapefile.Reader(
                     shp=io.BytesIO(zf.read("N1A_B0010000.shp")),
@@ -165,14 +166,13 @@ def build_terrain(bounds):
                     blabel = str(rec.get("주기") or "").strip()
                     bpurp = str(rec.get("용도") or "").strip()
                     bkind = str(rec.get("종류") or "").strip()
-                    if flr <= 0 and not bname and not blabel:
-                        continue
+                    ufid = str(rec.get("UFID") or "").strip()
                     try:
                         g = shape(sr.shape.__geo_interface__)
                         if not g.is_valid:
                             g = g.buffer(0)
-                        if not g.is_empty:
-                            topo_bldgs.append((g, flr, bname, blabel, bpurp, bkind))
+                        if not g.is_empty and g.area >= 4.0:
+                            topo_bldgs.append((g, flr, bname, blabel, bpurp, bkind, ufid))
                     except Exception:
                         pass
 
@@ -262,6 +262,13 @@ def build_terrain(bounds):
     if np.any(nan_mask):
         near = NearestNDInterpolator(pts_2d, arr_z)
         ZZ[nan_mask] = near(XX[nan_mask], YY[nan_mask])
+        # 도엽 빈 경계에서 수직 절벽이 생기지 않도록 NaN 영역을 부드럽게 확산(Laplacian smoothing)
+        for _ in range(80):
+            padded = np.pad(ZZ, 1, mode="edge")
+            avg = 0.25 * (padded[:-2, 1:-1] + padded[2:, 1:-1] + padded[1:-1, :-2] + padded[1:-1, 2:])
+            ZZ[nan_mask] = avg[nan_mask]
+    # 도엽 경계 미세 단차 제거를 위한 가벼운 가우시안 스무딩 (sigma=1.5 = 7.5m 반경)
+    ZZ = gaussian_filter(ZZ, sigma=1.5)
 
     np.savez_compressed(
         OUT_DIR / "terrain_grid.npz",
@@ -297,7 +304,7 @@ def build_terrain(bounds):
     return gx, gy, ZZ, terrain_mesh, topo_bldgs, road_polys
 
 
-def build_roads_mesh(road_polys, gx, gy, ZZ, clip_bounds=None, z_offset=0.25):
+def build_roads_mesh(road_polys, gx, gy, ZZ, clip_bounds=None, z_offset=0.40):
     """1:1,000 도로 다각형을 지형 위에 얹은 3D 메시 생성."""
     vs, fs = [], []
     v_off = 0
@@ -342,7 +349,7 @@ def build_roads_mesh(road_polys, gx, gy, ZZ, clip_bounds=None, z_offset=0.25):
     m = trimesh.Trimesh(vertices=np.vstack(vs), faces=np.vstack(fs), process=False)
     m.visual = trimesh.visual.ColorVisuals(
         mesh=m,
-        face_colors=np.tile(np.array([72, 78, 86, 255], dtype=np.uint8), (len(m.faces), 1)),
+        face_colors=np.tile(np.array([58, 63, 72, 255], dtype=np.uint8), (len(m.faces), 1)),
     )
     return m
 
@@ -482,6 +489,7 @@ def build_buildings(zones, schools, wirye_prep, bounds, gx, gy, ZZ, terrain_mesh
     topo_geoms = [tb[0] for tb in topo_bldgs]
     topo_tree = STRtree(topo_geoms) if topo_geoms else None
     topo_matched_cnt = 0
+    existing_geoms = []    # 누락 건물 자동 채우기(Fill) 중복 검사용
 
     seen_ids = set()
     zone_meshes = {}       # zone_id -> list of (verts, faces, color)
@@ -542,7 +550,7 @@ def build_buildings(zones, schools, wirye_prep, bounds, gx, gy, ZZ, terrain_mesh
             if topo_tree is not None:
                 best_inter = 0.0
                 for idx in topo_tree.query(geom):
-                    tg, tflr, tname, tlabel, tpurp, tkind = topo_bldgs[idx]
+                    tg, tflr, tname, tlabel, tpurp, tkind, _tufid = topo_bldgs[idx]
                     inter = geom.intersection(tg).area
                     if inter > best_inter:
                         best_inter = inter
@@ -598,6 +606,7 @@ def build_buildings(zones, schools, wirye_prep, bounds, gx, gy, ZZ, terrain_mesh
 
             bv = np.vstack(bldg_parts_v)
             bf = np.vstack(bldg_parts_f)
+            existing_geoms.append(geom)
             zone_meshes.setdefault(zone_id, []).append((bv, bf, color))
 
             # 22번 구역(위례중앙광장)은 개별 건물 오브젝트(bldg_고유번호)로 분리 저장
@@ -628,9 +637,107 @@ def build_buildings(zones, schools, wirye_prep, bounds, gx, gy, ZZ, terrain_mesh
 
         sf.close()
 
+    # GIS건물통합정보에서 누락된 신축 건물 등을 1:1,000 수치지형도(N1A_B0010000)로 자동 채우기(Fill)
+    existing_tree = STRtree(existing_geoms) if existing_geoms else None
+    topo_added = 0
+    seen_topo_ufid = set()
+    for tg, tflr, tname, tlabel, tpurp, tkind, tufid in topo_bldgs:
+        if tkind in ("무벽건물", "가건물") or tg.area < 12.0:
+            continue
+        if tufid and tufid in seen_topo_ufid:
+            continue
+        c = tg.centroid
+        if not wirye_prep.contains(c):
+            continue
+        # 이미 GIS건물통합정보에 있는 건물과 20% 이상 겹치면 건너뜀
+        if existing_tree is not None:
+            overlapped = False
+            for idx in existing_tree.query(tg):
+                if tg.intersection(existing_geoms[idx]).area > tg.area * 0.20:
+                    overlapped = True
+                    break
+            if overlapped:
+                continue
+        if tufid:
+            seen_topo_ufid.add(tufid)
+
+        zone_id = 0
+        for z in zones:
+            if z["prep"].contains(c):
+                zone_id = z["id"]
+                break
+        school_id = ""
+        for sc in schools:
+            if sc["prep"].contains(c):
+                school_id = sc["id"]
+                break
+
+        purpose = tpurp or tkind
+        height_m, h_src, is_est = estimate_height({}, tg.area, tflr, purpose)
+        polys = list(tg.geoms) if tg.geom_type == "MultiPolygon" else [tg]
+        all_ext_pts = np.vstack([np.asarray(p.exterior.coords) for p in polys])
+        g_zs = sample_ground_z(gx, gy, ZZ, all_ext_pts[:, 0], all_ext_pts[:, 1])
+        z_bottom = float(np.min(g_zs)) - SKIRT_DEPTH_M
+        z_mean_g = float(np.mean(g_zs))
+        z_top = z_mean_g + height_m
+
+        if zone_id == 22:
+            color = [235, 195, 130, 255]
+        elif school_id or "교육" in purpose or "학교" in purpose:
+            color = [140, 185, 225, 255]
+        elif "공동주택" in purpose or "아파트" in purpose or "주택" in purpose:
+            color = [215, 215, 220, 255]
+        elif "근린" in purpose or "판매" in purpose or "업무" in purpose:
+            color = [210, 180, 165, 255]
+        else:
+            color = [190, 190, 195, 255]
+
+        parts_v, parts_f, v_off = [], [], 0
+        for p in polys:
+            if p.area < 4.0:
+                continue
+            res = extrude_polygon(p, z_bottom, z_top)
+            if res is None:
+                continue
+            v, f = res
+            parts_v.append(v)
+            parts_f.append(f + v_off)
+            v_off += len(v)
+        if not parts_v:
+            continue
+
+        bv, bf = np.vstack(parts_v), np.vstack(parts_f)
+        zone_meshes.setdefault(zone_id, []).append((bv, bf, color))
+        obj_name = f"bldg_topo_{tufid[-12:] if tufid else topo_added}"
+        if zone_id == 22:
+            m = trimesh.Trimesh(vertices=bv, faces=bf, process=False)
+            m.visual = trimesh.visual.ColorVisuals(
+                mesh=m,
+                face_colors=np.tile(np.array(color, dtype=np.uint8), (len(bf), 1)),
+            )
+            pilot_scene.add_geometry(m, node_name=obj_name)
+
+        meta_rows.append({
+            "object_name": obj_name,
+            "zone_id": zone_id,
+            "school_id": school_id,
+            "building_name": tname,
+            "dong_name": tlabel,
+            "purpose": purpose,
+            "floors_above": tflr,
+            "height_m": round(height_m, 2),
+            "height_source": f"1000보충_{h_src}",
+            "height_estimated": is_est,
+            "ground_z_m": round(z_mean_g, 2),
+            "area_m2": round(tg.area, 1),
+            "local_x": round(c.x - ORIGIN_X, 2),
+            "local_y": round(c.y - ORIGIN_Y, 2),
+        })
+        topo_added += 1
+
     print(
         f"[건물] 위례 총 {len(meta_rows):,}동 추출 완료 "
-        f"(중복 제외 {skipped_dup:,}건, 1㎡ 미만 {skipped_small:,}건, 1:1000 층수보완 {topo_matched_cnt:,}동, 높이 추정 {est_count:,}동, {time.time()-t0:.1f}s)"
+        f"(GIS {len(existing_geoms):,}동 + 1:1000 누락보충 {topo_added:,}동, 중복 제외 {skipped_dup:,}건, {time.time()-t0:.1f}s)"
     )
 
     # 도로 메시 생성 (전체 + 22번 구역)
