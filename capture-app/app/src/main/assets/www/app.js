@@ -18,6 +18,7 @@ let view = 'live';
 let saving = false;
 let model = null;
 let modelReady = false;
+let fileOrigin = null;    // 뼈대 파일에 적혀 있던 기준점
 
 // ---------- 공통 ----------
 function el(tag, props = {}, ...children) {
@@ -191,7 +192,7 @@ function menu() {
   const targets = [...new Set(shots.map(s => s.target))];
   openDialog(el('h2', { textContent: '메뉴' }), el('div', { className: 'menu' },
     item('뼈대 파일 넣기 (.glb)', state.modelName || '아직 없음. 임시 상자로 표시합니다', () => { closeDialog(); native.importModel(); }),
-    item('뼈대 기준점', state.origin ? `${state.origin.first}, ${state.origin.second}` : '뼈대의 (0, 0, 0)이 실제로 어디인지 입력합니다', originDialog),
+    item('뼈대 기준점', fileOrigin ? '뼈대 파일에 적힌 값을 씁니다' : state.origin ? `${state.origin.first}, ${state.origin.second}` : '뼈대의 (0, 0, 0)이 실제로 어디인지 입력합니다', originDialog),
     item('포인트 목록 내보내기', '친구에게 보내거나 백업할 때 씁니다', () => { closeDialog(); native.exportPoints(JSON.stringify({ version: 1, points: state.points }, null, 1)); }),
     item('포인트 목록 가져오기', '받은 목록을 지금 목록에 합칩니다', () => { closeDialog(); native.importPoints(); }),
     ...targets.map(t => item(`${t} 사진 내보내기`, `${shots.filter(s => s.target === t).length}장을 위치와 방향 기록과 함께 압축합니다`, () => { closeDialog(); native.exportPhotos(t); }))),
@@ -226,11 +227,12 @@ async function loadModel() {
     return;
   }
   const origin = state.origin && parseOrigin(state.origin.first, state.origin.second);
-  if (state.modelName && origin) {
+  if (state.modelName) {
     $('modelNote').textContent = '뼈대를 여는 중입니다';
     try {
-      await model.load(`${native.modelUrl()}?t=${Date.now()}`, origin);
-      modelReady = true;
+      const used = await model.load(`${native.modelUrl()}?t=${Date.now()}`, origin);
+      modelReady = !!used;
+      fileOrigin = used?.embedded ? used : null;
     } catch {
       $('modelNote').textContent = '뼈대 파일을 열지 못했습니다. 압축 없이 내보낸 .glb인지 확인해 주세요';
       toast('뼈대 파일을 열지 못했습니다');
@@ -238,12 +240,13 @@ async function loadModel() {
     }
   }
   noteModel();
+  return !!state.modelName && !modelReady;
 }
 function noteModel() {
   if (!model || !current) return;
   if (!modelReady) {
     model.usePlaceholder(current);
-    $('modelNote').textContent = state.modelName && !state.origin ? '임시 모형 · 뼈대 기준점을 입력해 주세요' : '임시 모형 · 실제 건물 아님';
+    $('modelNote').textContent = state.modelName ? '임시 모형 · 뼈대 기준점을 입력해 주세요' : '임시 모형 · 실제 건물 아님';
   } else {
     $('modelNote').textContent = model.covers(current) ? '' : '이 위치에는 뼈대가 없습니다';
   }
@@ -380,7 +383,12 @@ const handlers = {
     if (current) { dir = x.dir; drawDirs(); }
     toast('사진을 삭제했습니다');
   },
-  modelImported(x) { state.modelName = x.name; save(); toast(`${x.name}을 넣었습니다`); if (!state.origin) originDialog(); else loadModel(); },
+  modelImported(x) {
+    state.modelName = x.name;
+    save();
+    toast(`${x.name}을 넣었습니다`);
+    loadModel().then(needsOrigin => { if (needsOrigin) originDialog(); });
+  },
   pointsImported(x) {
     let list;
     try { list = JSON.parse(x.text).points; } catch { list = null; }

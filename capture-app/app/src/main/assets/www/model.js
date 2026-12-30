@@ -42,8 +42,14 @@ export class ModelView {
     this.scene.add(root);
   }
 
-  async load(url, origin) {
+  /** 파일에 기준점이 적혀 있으면 그것을, 없으면 fallback을 씁니다. 쓴 기준점을 돌려줍니다. */
+  async load(url, fallback) {
     const { scene } = await new GLTFLoader().loadAsync(url);
+    const { wirye_origin_e: e, wirye_origin_n: n } = scene.userData;
+    const embedded = Number.isFinite(e) && Number.isFinite(n) ? { e, n } : null;
+    const origin = embedded ?? fallback;
+    if (!origin) return null;
+    const accent = new THREE.MeshLambertMaterial({ color: 0xe08a5b, side: THREE.DoubleSide });
     const clay = new THREE.MeshLambertMaterial({ color: 0xc9c2ae, side: THREE.DoubleSide });
     const line = new THREE.LineBasicMaterial({ color: 0x2c3f39 });
     const meshes = [];
@@ -56,10 +62,11 @@ export class ModelView {
     if (!meshes.length) throw new Error('empty');
     for (const m of meshes) {
       if (!m.geometry.attributes.normal) m.geometry.computeVertexNormals();
-      m.material = clay;
+      m.material = m.userData.wirye_target ? accent : clay;
       if (triangles <= MAX_EDGE_TRIANGLES) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 30), line));
     }
     this.setRoot(scene, origin, false);
+    return { ...origin, embedded: !!embedded };
   }
 
   /** 뼈대가 오기 전 동작 확인용 상자들. 실제 건물이 아닙니다. */

@@ -23,7 +23,7 @@ h1{font-size:20px;margin:0}h2{font-size:18px;margin:0 0 12px}h3{font-size:15px;m
 .row b{display:block}.row span{font-size:14px;color:var(--mute)}
 .row.near .open b::after{content:"도착";margin-left:8px;padding:1px 7px;border-radius:6px;background:var(--mark);color:#fff;font-size:12px}
 .row.done b{color:var(--go)}
-.pin{width:34px!important;height:34px!important;margin:-17px 0 0 -17px!important;border-radius:50%;background:var(--mark);border:3px solid #fff;box-shadow:0 1px 4px #0007;color:#fff;font:700 11px/28px system-ui;text-align:center}
+.pin{width:52px!important;height:30px!important;margin:-15px 0 0 -26px!important;border-radius:15px;white-space:nowrap;background:var(--mark);border:3px solid #fff;box-shadow:0 1px 4px #0007;color:#fff;font:700 11px/24px system-ui;text-align:center}
 .pin.done{background:var(--go)}
 .me{width:18px!important;height:18px!important;margin:-9px 0 0 -9px!important;border-radius:50%;background:#2468d8;border:3px solid #fff;box-shadow:0 0 4px #0008}
 
